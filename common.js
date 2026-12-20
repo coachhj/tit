@@ -139,23 +139,7 @@
 
   /* ---------------- 아이콘 ---------------- */
   const ICON = {
-    bread: `<svg viewBox="0 0 64 64" aria-hidden="true"><defs>
-<linearGradient id="bkBfr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FBE2A6"/><stop offset="1" stop-color="#EDBB68"/></linearGradient>
-<linearGradient id="bkBsd" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#D99448"/><stop offset="1" stop-color="#B56E2C"/></linearGradient>
-<radialGradient id="bkBtp" cx=".32" cy=".38" r=".75"><stop offset="0" stop-color="#FCD68A"/><stop offset=".45" stop-color="#E9993C"/><stop offset="1" stop-color="#B25E1C"/></radialGradient>
-<radialGradient id="bkBhl" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#FFF8E4" stop-opacity=".9"/><stop offset="1" stop-color="#FFF8E4" stop-opacity="0"/></radialGradient>
-</defs>
-<ellipse cx="33" cy="57.5" rx="26" ry="4" fill="#1C3A55" opacity=".16"/>
-<path d="M40 37.5 L56.5 31 C57.5 38 57.5 45 56.8 50.5 C56.5 52.3 55.5 53.3 54 53.8 L41.5 58.3 Z" fill="url(#bkBsd)" stroke="#6B3410" stroke-width="2" stroke-linejoin="round"/>
-<path d="M7.5 33.5 C7 41 7.3 48 8.3 53 C8.7 55 10 56 12 56.3 L39 58.6 C40.6 58.7 41.6 57.8 41.7 56.2 C42.2 50 42 43.5 41 37.5 Z" fill="url(#bkBfr)" stroke="#6B3410" stroke-width="2" stroke-linejoin="round"/>
-<path d="M13 41c1 5 1 9 .3 12.5M22 41.5c.8 5 .7 9 0 13M32 42c.6 5 .5 9-.2 13.5" fill="none" stroke="#E3B26A" stroke-width="1.2" stroke-linecap="round" opacity=".85"/>
-<path d="M5.5 33.5 C4.5 24 9 15.5 18 12 C27 8.5 41 8 50 12 C56.5 15 59 22 58 31 C57.6 33.6 56 35 53.5 36 L43 40.3 C41.6 40.8 40 41 38.5 40.8 L10 38.3 C7.2 38 5.8 36.2 5.5 33.5 Z" fill="url(#bkBtp)" stroke="#6B3410" stroke-width="2" stroke-linejoin="round"/>
-<path d="M7 35.5 C9 37.4 12 37.8 14 38 L38.5 40.2 C40.5 40.4 42 40 43.5 39.3 L54 35" fill="none" stroke="#8A4415" stroke-width="1.4" opacity=".55"/>
-<path d="M14 28c6-5 13-9 22-11M22 33c7-6 16-11 27-13M17 18c5 3 10 8 13 15M31 13c5 3 10 9 13 16" fill="none" stroke="#9C4E16" stroke-width="1" stroke-linecap="round" opacity=".55" transform="translate(.7 .9)"/>
-<path d="M14 28c6-5 13-9 22-11M22 33c7-6 16-11 27-13M17 18c5 3 10 8 13 15M31 13c5 3 10 9 13 16" fill="none" stroke="#FCD893" stroke-width="1.8" stroke-linecap="round"/>
-<ellipse cx="20" cy="19" rx="10" ry="5" transform="rotate(-20 20 19)" fill="url(#bkBhl)"/>
-<g fill="#FFF7E2"><ellipse cx="27" cy="20" rx="1.1" ry=".65" transform="rotate(-20 27 20)"/><ellipse cx="38" cy="18" rx="1.1" ry=".65" transform="rotate(25 38 18)"/><ellipse cx="44" cy="25" rx="1.1" ry=".65"/><ellipse cx="31" cy="27" rx="1.1" ry=".65" transform="rotate(-30 31 27)"/><ellipse cx="48" cy="19" rx="1" ry=".6"/><ellipse cx="20" cy="27" rx="1" ry=".6"/><ellipse cx="36" cy="32" rx="1" ry=".6"/></g>
-</svg>`,
+    bread: `<svg viewBox="0 0 64 64" aria-hidden="true"><image href="bread.png" x="0" y="0" width="64" height="64"/></svg>`,
     knife: `<svg viewBox="0 0 64 64" aria-hidden="true"><defs>
 <linearGradient id="bkK1" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#EEF0FD"/><stop offset="1" stop-color="#C3C7F2"/></linearGradient>
 <linearGradient id="bkK2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#9097DF"/><stop offset="1" stop-color="#6B72C4"/></linearGradient>
