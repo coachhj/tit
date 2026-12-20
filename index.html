@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>빵이냐 칼이냐</title>
+<link rel="stylesheet" href="style.css">
+<script src="firebase-config.js"></script>
+<script>
+  if (window.FIREBASE_CONFIG && /^https:\/\//.test(FIREBASE_CONFIG.databaseURL || '')) {
+    document.write('<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"><\/script>');
+    document.write('<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"><\/script>');
+  }
+</script>
+<script src="common.js"></script>
+</head>
+<body>
+<div class="p-wrap">
+  <div class="p-top">
+    <div class="brand"><span class="logo" id="logo"></span>빵이냐 칼이냐</div>
+    <span class="tag" id="roomTag"></span>
+  </div>
+  <div id="main"></div>
+</div>
+<div class="conn hidden" id="conn">연결이 끊겼어요. 다시 연결하는 중…</div>
+
+<script>
+(function(){
+'use strict';
+const { DB, ROUNDS, CHOOSE_MS, FILL_GRACE_MS, ICON, LABEL, esc, uid, tally, currentRound, roundStart, roomSeats, roundList, pay } = BK;
+const $ = s => document.querySelector(s);
+const main = $('#main');
+$('#logo').innerHTML = ICON.bread + ICON.knife;
+DB.onConnection(ok => $('#conn').classList.toggle('hidden', ok));
+
+const qs = new URLSearchParams(location.search);
+let code = (qs.get('g') || '').trim();
+let meta = null, room = null, me = null, myStrategy = null;
+let unsub = [];
+let viewKey = '', pending = new Set(), joinErr = '', editing = false;
+
+function meKey(){ return 'bk_me_' + code; }
+// 로컬 시험 모드에서는 탭마다 다른 참가자가 되도록 탭 단위로 저장
+const store = DB.mode === 'local' ? sessionStorage : localStorage;
+function loadMe(){ try { return JSON.parse(store.getItem(meKey())); } catch(e){ return null; } }
+function saveMe(m){ me = m; if (m) store.setItem(meKey(), JSON.stringify(m)); else store.removeItem(meKey()); }
+function G(){ return 'games/' + code; }
+
+/* ---------- 시작 ---------- */
+if (!code) renderCodeEntry(); else start();
+
+function renderCodeEntry(err){
+  viewKey = 'code';
+  main.innerHTML = `<div class="card p-card">
+    <h1 class="p-title">게임 코드 입력</h1>
+    <p class="muted" style="margin:0">강사 화면에 보이는 4자리 코드를 입력하세요.</p>
+    <label class="lbl">게임 코드</label>
+    <input class="field" id="codeIn" inputmode="numeric" maxlength="4" placeholder="예: 4821">
+    ${err ? `<p style="color:var(--warn);font-size:14px">${esc(err)}</p>` : ''}
+    <button class="btn" style="width:100%;margin-top:16px" id="codeGo">확인</button></div>`;
+  $('#codeGo').onclick = () => {
+    const c = $('#codeIn').value.trim();
+    if (!/^\d{4}$/.test(c)) return renderCodeEntry('4자리 숫자를 입력해 주세요.');
+    history.replaceState(null, '', '?g=' + c); code = c; start();
+  };
+}
+
+function start(){
+  unsub.forEach(f => f()); unsub = [];
+  me = loadMe();
+  unsub.push(DB.on(G() + '/meta', v => {
+    meta = v;
+    if (!meta) { saveMe(null); return renderCodeEntry('게임을 찾을 수 없어요. 코드를 확인해 주세요.'); }
+    if (me && !room) subscribeRoom();
+    render(true);
+  }));
+}
+
+function subscribeRoom(){
+  if (unsub.length > 1) { unsub.slice(1).forEach(f => f()); unsub = unsub.slice(0, 1); }
+  room = null; myStrategy = null;
+  unsub.push(DB.on(G() + '/rooms/' + me.room, v => {
+    room = v || {};
+    if (!room.players || !room.players[me.pid]) { saveMe(null); room = null; }
+    render(true);
+  }));
+  unsub.push(DB.on(G() + '/strategies/' + me.room + '/' + me.pid, v => { myStrategy = v; render(true); }));
+}
+
+/* ---------- 입장 ---------- */
+function renderJoin(){
+  const k = 'join';
+  if (viewKey === k && !joinErr) return; viewKey = k;
+  const last = (() => { try { return localStorage.getItem('bk_name') || ''; } catch(e){ return ''; } })();
+  main.innerHTML = `<div class="card p-card">
+    <h1 class="p-title">입장하기</h1>
+    <p class="muted" style="margin:0">강사가 알려 준 방 번호로 들어가세요.</p>
+    <label class="lbl">이름</label>
+    <input class="field" id="nm" maxlength="12" placeholder="이름" value="${esc(last)}">
+    <label class="lbl">방 번호 (1 ~ ${meta.rooms})</label>
+    <input class="field" id="rn" type="number" inputmode="numeric" min="1" max="${meta.rooms}" placeholder="예: 12">
+    ${joinErr ? `<p style="color:var(--warn);font-size:14px;margin:10px 0 0">${esc(joinErr)}</p>` : ''}
+    <button class="btn" style="width:100%;margin-top:16px" id="go">입장</button></div>`;
+  joinErr = '';
+  $('#go').onclick = doJoin;
+}
+
+async function doJoin(){
+  const name = $('#nm').value.trim(), rn = parseInt($('#rn').value, 10);
+  if (!name) { joinErr = '이름을 입력해 주세요.'; viewKey = ''; return renderJoin(); }
+  if (!(rn >= 1 && rn <= meta.rooms)) { joinErr = `방 번호는 1부터 ${meta.rooms}까지예요.`; viewKey = ''; return renderJoin(); }
+  try { localStorage.setItem('bk_name', name); } catch(e){}
+  $('#go').disabled = true;
+  const pid = uid();
+  const phase = meta.phase;
+  const res = await DB.txn(G() + '/rooms/' + rn, cur => {
+    const r = cur || {};
+    const ps = r.players || {};
+    const taken = Object.keys(ps).map(k => ps[k].seat);
+    if (r.ai && r.ai.seat) taken.push(r.ai.seat);
+    if (taken.length >= 2) return; // 가득 참
+    const seat = taken.includes('A') ? 'B' : 'A';
+    ps[pid] = { name, seat, t: DB.now() };
+    r.players = ps;
+    // 게임이 이미 진행 중인 방에 두 번째 사람이 들어오면 그 방만 새로 시작
+    if ((phase === 'g1' || phase === 'g2') && taken.length === 1) {
+      const gk = phase;
+      if (!r[gk] || !r[gk].rounds) r[gk] = { start: DB.now() + 3000 };
+    }
+    return r;
+  });
+  if (!res.committed) { joinErr = `${rn}번 방은 이미 두 명이 있어요. 방 번호를 확인해 주세요.`; viewKey = ''; return renderJoin(); }
+  const seat = res.value.players[pid].seat;
+  saveMe({ pid, room: rn, name, seat });
+  subscribeRoom();
+}
+
+async function leaveRoom(){
+  if (!me) return;
+  await DB.remove(G() + '/rooms/' + me.room + '/players/' + me.pid);
+  saveMe(null); room = null; unsub.slice(1).forEach(f => f()); unsub = unsub.slice(0, 1);
+  viewKey = ''; render(true);
+}
+
+/* ---------- 화면 ---------- */
+function render(){
+  if (!meta) return;
+  if (!me) { $('#roomTag').textContent = ''; return renderJoin(); }
+  if (!room) return;
+  $('#roomTag').textContent = me.room + '번 방';
+  const seats = roomSeats(room);
+  const my = me.seat, op = my === 'A' ? 'B' : 'A';
+  const opP = seats[op];
+  const ph = meta.phase;
+
+  if (ph === 'lobby') return view('lobby:' + (opP ? opP.name : ''), () => `
+    <div class="card wait">
+      <div class="tag live">대기 중</div>
+      <div class="big">${me.room}번 방에 입장했어요</div>
+      <div class="muted">${opP ? `함께할 사람: <b style="color:var(--ink)">${esc(opP.name)}</b>` : '함께할 사람을 기다리는 중<span class="dots"></span>'}</div>
+      <p class="muted" style="font-size:14px;margin-top:22px">강사가 시작하면 게임이 열립니다.</p>
+      <button class="btn ghost small" id="leave" style="margin-top:6px">방 번호 바꾸기</button>
+    </div>`, () => { $('#leave').onclick = leaveRoom; });
+
+  if (ph === 'g1' || ph === 'g2') return renderGame(ph, seats, my, op);
+  if (ph === 'strategy') return renderStrategy(seats, my, op);
+  if (ph === 'done') return renderDone(seats, my, op);
+}
+
+function view(key, html, after){
+  if (key === viewKey) return false;
+  viewKey = key; main.innerHTML = html(); if (after) after(); return true;
+}
+
+function vsCard(g, seats, my, op, label){
+  const t = tally(g);
+  return `<div class="card vs">
+    <div class="who"><div class="nm">나 · ${esc(seats[my] ? seats[my].name : '')}</div><div class="sc">${t[my]}</div></div>
+    <div class="mid">${label || ''}<b>합계 ${t.total}</b></div>
+    <div class="who"><div class="nm">${esc(seats[op] ? seats[op].name : '상대')}</div><div class="sc">${t[op]}</div></div>
+  </div>`;
+}
+
+function histTable(g, my, op){
+  const rows = roundList(g).map((r, i) => (r && r.A && r.B) ? `<tr>
+      <td>${i + 1}</td>
+      <td>${ICON[r[my]]}${r[my + 'auto'] ? '<div class="auto">자동</div>' : ''}</td>
+      <td>${ICON[r[op]]}${r[op + 'auto'] ? '<div class="auto">자동</div>' : ''}</td>
+      <td>+${pay(r[my], r[op])}</td><td>+${pay(r[op], r[my])}</td></tr>` : '').join('');
+  if (!rows) return '';
+  const t = tally(g);
+  return `<div class="card p-card" style="padding:12px 14px"><table class="hist">
+    <thead><tr><th>판</th><th>내가 준 것</th><th>상대가 준 것</th><th>나</th><th>상대</th></tr></thead>
+    <tbody>${rows}</tbody>
+    <tfoot><tr><td colspan="3" style="text-align:right">합계</td><td>${t[my]}</td><td>${t[op]}</td></tr></tfoot></table></div>`;
+}
+
+function renderGame(gk, seats, my, op){
+  const label = gk === 'g1' ? '1차전' : '2차전';
+  const opP = seats[op];
+  if (!opP) return view(gk + ':waitop', () => `
+    <div class="card wait"><div class="tag live">${label}</div>
+    <div class="big">함께할 사람을 기다리는 중<span class="dots"></span></div>
+    <div class="muted">상대가 들어오면 바로 시작합니다.</div></div>`);
+
+  const g = room[gk] || {};
+  const cr = currentRound(g);
+  const phaseStart = meta[gk + 'Start'];
+  const now = DB.now();
+
+  if (cr === 0) {
+    return view(gk + ':fin', () => `
+      <div class="card wait" style="padding:20px"><div class="tag ok">${label} 종료</div>
+      <div class="big">게임이 끝났습니다</div><div class="muted">강사의 안내를 기다려 주세요.</div></div>
+      ${vsCard(g, seats, my, op, label)}${histTable(g, my, op)}`);
+  }
+
+  const start = roundStart(g, cr, phaseStart);
+  const r = (g.rounds && g.rounds['r' + cr]) || {};
+  runAutomation(gk, g, cr, start, r, seats, my, op, now);
+
+  // 결과 공개 구간 (다음 판 시작 전)
+  if (!start || now < start) {
+    if (cr > 1) {
+      const p = g.rounds['r' + (cr - 1)];
+      return view(gk + ':rev:' + (cr - 1), () => `
+        ${vsCard(g, seats, my, op, label)}
+        <div class="card p-card">
+          <div class="round-hd"><span class="rn">${cr - 1}번째 판 결과</span></div>
+          <div class="reveal">
+            <div class="side ${p[my]}"><div class="lb">내가 준 것</div>${ICON[p[my]]}<div class="gv">${LABEL[p[my]]}${p[my + 'auto'] ? ' (자동)' : ''}</div><div class="pt">나 +${pay(p[my], p[op])}</div></div>
+            <div class="side ${p[op]}"><div class="lb">상대가 준 것</div>${ICON[p[op]]}<div class="gv">${LABEL[p[op]]}${p[op + 'auto'] ? ' (자동)' : ''}</div><div class="pt">상대 +${pay(p[op], p[my])}</div></div>
+          </div>
+          <p class="note">곧 다음 판이 시작됩니다</p>
+        </div>${histTable(g, my, op)}`);
+    }
+    view(gk + ':ready', () => `${vsCard(g, seats, my, op, label)}
+      <div class="card wait"><div class="tag live">${label}</div><div class="big" id="cd">곧 시작합니다</div>
+      <div class="muted">함께할 사람: <b style="color:var(--ink)">${esc(opP.name)}</b></div></div>`);
+    const cd = $('#cd'); if (cd && start) cd.textContent = Math.max(1, Math.ceil((start - now) / 1000)) + '초 후 시작';
+    return;
+  }
+
+  // 선택 구간
+  const mine = r[my];
+  const fresh = view(gk + ':pick:' + cr + ':' + (mine || '') , () => `
+    ${vsCard(g, seats, my, op, label)}
+    <div class="card p-card">
+      <div class="round-hd"><span class="rn">${cr}번째 판</span><span class="muted" id="sec"></span></div>
+      <div class="timer" id="tm"><i></i></div>
+      <div class="choices">
+        <button class="choice bread ${mine === 'bread' ? 'sel' : ''}" data-c="bread" ${mine ? 'disabled' : ''}>${ICON.bread}빵 주기</button>
+        <button class="choice knife ${mine === 'knife' ? 'sel' : ''}" data-c="knife" ${mine ? 'disabled' : ''}>${ICON.knife}칼 주기</button>
+      </div>
+      <p class="note" id="pnote">${mine ? '선택했어요. 상대의 선택을 기다리는 중<span class="dots"></span>' : '20초 안에 고르지 않으면 빵과 칼 중 하나가 무작위로 정해집니다.'}</p>
+    </div>${histTable(g, my, op)}`,
+    () => main.querySelectorAll('.choice').forEach(b => b.onclick = () => {
+      main.querySelectorAll('.choice').forEach(x => x.disabled = true);
+      b.classList.add('sel');
+      choose(gk, cr, my, b.dataset.c, false);
+    }));
+  const left = Math.max(0, start + CHOOSE_MS - now);
+  const tm = $('#tm'), sec = $('#sec');
+  if (tm) { tm.firstElementChild.style.width = (left / CHOOSE_MS * 100) + '%'; tm.classList.toggle('low', left < 6000); }
+  if (sec) sec.textContent = mine ? '' : Math.ceil(left / 1000) + '초';
+}
+
+/* ---------- 선택 기록 / 자동 처리 ---------- */
+function choose(gk, cr, seat, c, auto){
+  const key = gk + cr + seat;
+  if (pending.has(key)) return; pending.add(key);
+  DB.txn(G() + '/rooms/' + me.room + '/' + gk + '/rounds/r' + cr, cur => {
+    const r = cur || {};
+    if (r[seat]) return;
+    r[seat] = c; if (auto) r[seat + 'auto'] = true;
+    if (r.A && r.B && !r.done) r.done = DB.now();
+    return r;
+  }).finally(() => setTimeout(() => pending.delete(key), 3000));
+}
+const rnd = () => Math.random() < 0.5 ? 'bread' : 'knife';
+
+function runAutomation(gk, g, cr, start, r, seats, my, op, now){
+  if (!start || now < start) return;
+  const opP = seats[op];
+  // AI 상대: 첫 판은 빵, 이후에는 내가 직전 판에 준 것을 그대로
+  if (opP && opP.ai && !r[op] && now >= start + 1500 + (cr * 37 % 1500)) {
+    const prev = cr > 1 && g.rounds && g.rounds['r' + (cr - 1)];
+    choose(gk, cr, op, prev ? prev[my] : 'bread', false);
+  }
+  if (!r[my] && now >= start + CHOOSE_MS) choose(gk, cr, my, rnd(), true);
+  if (opP && !opP.ai && !r[op] && now >= start + CHOOSE_MS + FILL_GRACE_MS) choose(gk, cr, op, rnd(), true);
+}
+
+/* ---------- 전략 / 종료 ---------- */
+function renderStrategy(seats, my, op){
+  const g = room.g1 || {};
+  const submitted = myStrategy && myStrategy.text && !editing;
+  view('strat:' + (submitted ? 'done' : 'edit'), () => `
+    ${vsCard(g, seats, my, op, '1차전 결과')}
+    <div class="card p-card">
+      <h2 class="p-title" style="font-size:19px">2차전 나의 전략 한 줄</h2>
+      <p class="muted" style="margin:0 0 12px;font-size:14px">같은 사람과 다시 한 번 겨룹니다. 어떻게 해 볼지 한 줄로 적어 주세요.</p>
+      ${submitted ? `<div class="strat" style="background:#F6F4F0;border-radius:10px;padding:12px">${esc(myStrategy.text)}</div>
+        <p class="note">제출했어요. 2차전을 기다려 주세요.</p>
+        <button class="btn ghost small" id="edit" style="width:100%">다시 쓰기</button>`
+      : `<textarea class="field" id="st" rows="3" maxlength="120" placeholder="예: 처음에는 ○○하고, 상대가 ○○하면 ○○한다"></textarea>
+        <button class="btn" id="sv" style="width:100%;margin-top:12px">제출</button>`}
+    </div>${histTable(g, my, op)}`, () => {
+      const sv = $('#sv'), ed = $('#edit');
+      if (sv) sv.onclick = () => {
+        const t = $('#st').value.trim(); if (!t) return $('#st').focus();
+        sv.disabled = true; editing = false;
+        DB.set(G() + '/strategies/' + me.room + '/' + me.pid, { text: t, name: me.name, seat: me.seat, t: DB.now() });
+      };
+      if (ed) ed.onclick = () => { editing = true; viewKey = ''; render(); const st = $('#st'); if (st) st.value = myStrategy.text; };
+    });
+}
+
+function renderDone(seats, my, op){
+  const a = tally(room.g1 || {}), b = tally(room.g2 || {});
+  view('done', () => `
+    <div class="card wait" style="padding:22px"><div class="tag ok">게임 종료</div>
+    <div class="big">수고하셨습니다</div><div class="muted">두 번의 게임 결과입니다.</div></div>
+    <div class="card p-card"><div class="cmp">
+      <div></div><div class="h">나</div><div class="h">${esc(seats[op] ? seats[op].name : '상대')}</div><div class="h">합계</div>
+      <div class="k">1차전</div><div class="v">${a[my]}</div><div class="v">${a[op]}</div><div class="v">${a.total}</div>
+      <div class="k">2차전</div><div class="v">${b[my]}</div><div class="v">${b[op]}</div><div class="v">${b.total}</div>
+    </div></div>`);
+}
+
+setInterval(() => { if (meta && me && room && (meta.phase === 'g1' || meta.phase === 'g2')) render(); }, 250);
+})();
+</script>
+</body>
+</html>

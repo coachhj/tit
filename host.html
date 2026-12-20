@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>빵이냐 칼이냐 · 강사 화면</title>
+<link rel="stylesheet" href="style.css">
+<script src="firebase-config.js"></script>
+<script>
+  if (window.FIREBASE_CONFIG && /^https:\/\//.test(FIREBASE_CONFIG.databaseURL || '')) {
+    document.write('<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"><\/script>');
+    document.write('<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"><\/script>');
+  }
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="common.js"></script>
+</head>
+<body>
+<div id="localWarn" class="local-warn hidden">로컬 시험 모드입니다. firebase-config.js에 설정값을 넣어야 참가자들이 각자 폰으로 접속할 수 있어요.</div>
+<div id="app"></div>
+<div id="modal" class="modal hidden"></div>
+<div id="bigqr" class="bigqr hidden"></div>
+
+<script>
+(function(){
+'use strict';
+const { DB, ICON, LABEL, esc, tally, currentRound, roomSeats, humanCount, roundList, pay } = BK;
+const $ = s => document.querySelector(s);
+const app = $('#app');
+if (DB.mode === 'local') $('#localWarn').classList.remove('hidden');
+
+let code = localStorage.getItem('bk_host_code') || '';
+let game = null, unsub = null, openRoom = 0;
+const PHASES = [['lobby', '입장'], ['g1', '1차전'], ['strategy', '전략'], ['g2', '2차전'], ['done', '종료']];
+
+function joinURL(){ return location.origin + location.pathname.replace(/host\.html$/, '') + '?g=' + code; }
+function makeQR(el, size){
+  el.innerHTML = '';
+  if (window.QRCode) new QRCode(el, { text: joinURL(), width: size, height: size, correctLevel: QRCode.CorrectLevel.M });
+  else el.innerHTML = `<div style="width:${size}px;height:${size}px;display:flex;align-items:center;justify-content:center;color:#999;font-size:13px">QR을 불러오지 못했어요</div>`;
+}
+
+/* ---------- 게임 만들기 ---------- */
+async function boot(){
+  if (code) {
+    const m = await DB.get('games/' + code + '/meta');
+    if (m) return attach();
+  }
+  renderSetup();
+}
+
+function renderSetup(){
+  app.innerHTML = `<div class="card setup">
+    <div class="brand" style="font-size:26px"><span class="logo">${ICON.bread}${ICON.knife}</span>빵이냐 칼이냐</div>
+    <p class="muted">강사 화면 · 새 게임 만들기</p>
+    <label class="lbl">오늘 열 방의 수 (1 ~ 100)</label>
+    <input class="field" id="rooms" type="number" min="1" max="100" value="15">
+    <p class="muted" style="font-size:13px">참가 인원의 절반(홀수면 올림)만큼 열면 됩니다.</p>
+    <button class="btn" id="mk" style="width:100%;margin-top:10px">게임 열기</button>
+  </div>`;
+  $('#mk').onclick = async () => {
+    const n = Math.max(1, Math.min(100, parseInt($('#rooms').value, 10) || 0));
+    $('#mk').disabled = true;
+    for (let i = 0; i < 20; i++) {
+      const c = String(1000 + Math.floor(Math.random() * 9000));
+      const r = await DB.txn('games/' + c + '/meta', cur => {
+        if (cur) return;
+        return { rooms: n, phase: 'lobby', created: DB.now() };
+      });
+      if (r.committed) { code = c; localStorage.setItem('bk_host_code', c); return attach(); }
+    }
+    alert('게임 코드를 만들지 못했어요. 다시 시도해 주세요.'); $('#mk').disabled = false;
+  };
+}
+
+function attach(){
+  if (unsub) unsub();
+  app.innerHTML = `<div class="h-wrap">
+    <div class="h-bar">
+      <div class="brand"><span class="logo">${ICON.bread}${ICON.knife}</span>빵이냐 칼이냐</div>
+      <div class="steps" id="steps"></div><div class="spacer"></div>
+      <button class="btn ghost small" id="qrBig">QR 크게 보기</button>
+    </div>
+    <div class="h-main">
+      <div class="h-side">
+        <div class="card qrbox"><div class="qr" id="qr"></div>
+          <div class="code">게임 코드<b>${code}</b>${esc(joinURL().replace(/^https?:\/\//, ''))}</div></div>
+        <div class="card ctrl" id="ctrl"></div>
+        <div class="card stats" id="stats"></div>
+      </div>
+      <div class="grid" id="grid"></div>
+    </div></div>`;
+  makeQR($('#qr'), 220);
+  $('#qrBig').onclick = showBigQR;
+  unsub = DB.on('games/' + code, v => { game = v; if (!game || !game.meta) { localStorage.removeItem('bk_host_code'); code = ''; if (unsub) unsub(); return renderSetup(); } draw(); });
+}
+
+function showBigQR(){
+  const b = $('#bigqr'); b.classList.remove('hidden');
+  b.innerHTML = `<div class="t">빵이냐 칼이냐</div><div class="qr" id="qr2"></div>
+    <div class="u">게임 코드 <b style="color:var(--ink)">${code}</b> · ${esc(joinURL().replace(/^https?:\/\//, ''))}</div>
+    <div class="muted">화면을 누르면 닫힙니다</div>`;
+  makeQR($('#qr2'), 600);
+  b.onclick = () => b.classList.add('hidden');
+}
+
+/* ---------- 그리기 ---------- */
+function roomInfo(n){
+  const room = (game.rooms && game.rooms[n]) || {};
+  const seats = roomSeats(room);
+  return { n, room, seats, humans: humanCount(room), t1: tally(room.g1), t2: tally(room.g2) };
+}
+
+function draw(){
+  const m = game.meta, ph = m.phase;
+  const idx = PHASES.findIndex(p => p[0] === ph);
+  $('#steps').innerHTML = PHASES.map((p, i) => `<span class="st ${i === idx ? 'on' : i < idx ? 'past' : ''}">${p[1]}</span>`).join('<span class="ar">›</span>');
+
+  const infos = []; for (let n = 1; n <= m.rooms; n++) infos.push(roomInfo(n));
+  const used = infos.filter(r => r.humans > 0);
+  const people = used.reduce((s, r) => s + r.humans, 0);
+  const fin1 = used.filter(r => r.t1.finished), fin2 = used.filter(r => r.t2.finished);
+  const avg = a => a.length ? Math.round(a.reduce((s, x) => s + x, 0) / a.length) : '–';
+  const strategies = game.strategies || {};
+  const stratCount = Object.keys(strategies).reduce((s, k) => s + Object.keys(strategies[k] || {}).length, 0);
+
+  // 진행 버튼
+  let ctrl = '';
+  const done1 = `${fin1.length} / ${used.length}방 완료`, done2 = `${fin2.length} / ${used.length}방 완료`;
+  if (ph === 'lobby') ctrl = `<b>참가자 입장 중</b><span class="muted" style="font-size:13px">혼자 있는 방에는 시작할 때 AI 상대가 자동으로 들어갑니다.</span><button class="btn" data-go="g1">1차전 시작</button>`;
+  if (ph === 'g1') ctrl = `<b>1차전 진행 중</b><span class="muted">${done1}</span><button class="btn" data-go="strategy">전략 세우기로 넘어가기</button>`;
+  if (ph === 'strategy') ctrl = `<b>전략 세우기</b><span class="muted">전략 제출 ${stratCount} / ${people}명</span><button class="btn" data-go="g2">2차전 시작</button>`;
+  if (ph === 'g2') ctrl = `<b>2차전 진행 중</b><span class="muted">${done2}</span><button class="btn" data-go="done">게임 종료</button>`;
+  if (ph === 'done') ctrl = `<b>게임이 끝났습니다</b><button class="btn ghost" id="newGame">새 게임 만들기</button>`;
+  $('#ctrl').innerHTML = ctrl;
+  $('#ctrl').querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go, infos));
+  const ng = $('#newGame'); if (ng) ng.onclick = newGame;
+
+  $('#stats').innerHTML = `
+    <div class="row"><span class="muted">참가 인원</span><b>${people}명</b></div>
+    <div class="row"><span class="muted">사용 중인 방</span><b>${used.length} / ${m.rooms}</b></div>
+    <div class="avg"><div><small>1차전 평균 합계</small><b>${avg(fin1.map(r => r.t1.total))}</b></div>
+    <div><small>2차전 평균 합계</small><b>${avg(fin2.map(r => r.t2.total))}</b></div></div>`;
+
+  $('#grid').innerHTML = infos.map(r => roomCard(r, ph)).join('');
+  $('#grid').querySelectorAll('.room').forEach(el => el.onclick = () => { openRoom = +el.dataset.n; drawModal(); });
+  if (openRoom) drawModal();
+}
+
+function scoreLine(lbl, t, show){
+  if (!show || t.played === 0) return `<div class="line dim"><span class="g">${lbl}</span><span class="s">– : –</span><span class="t">total –</span></div>`;
+  return `<div class="line"><span class="g">${lbl}</span><span class="s">${t.A} : ${t.B}</span><span class="t">total <b>${t.total}</b></span></div>`;
+}
+
+function roomCard(r, ph){
+  const A = r.seats.A, B = r.seats.B;
+  const nm = p => p ? (p.ai ? 'AI' : esc(p.name)) : '<span style="color:#C2BBAF">빈자리</span>';
+  let st = '';
+  const gk = ph === 'g1' || ph === 'g2' ? ph : null;
+  if (r.humans === 0) st = '<span class="tag st">비어 있음</span>';
+  else if (gk) {
+    const t = gk === 'g1' ? r.t1 : r.t2;
+    st = !(A && B) ? '<span class="tag st">상대 대기</span>' : t.finished ? '<span class="tag ok st">완료</span>' : '<span class="tag live st">진행 중</span>';
+  } else if (ph === 'strategy') {
+    const s = (game.strategies || {})[r.n] || {};
+    st = `<span class="tag st">전략 ${Object.keys(s).length}/${r.humans}</span>`;
+  } else if (ph === 'lobby') st = `<span class="tag st">${r.humans}/2</span>`;
+  return `<div class="card room ${r.humans ? '' : 'empty'}" data-n="${r.n}">
+    <div class="rh"><span class="no">${r.n}</span>${st}</div>
+    <div class="names">${nm(A)} · ${nm(B)}</div>
+    ${scoreLine('1차', r.t1, true)}${scoreLine('2차', r.t2, true)}
+  </div>`;
+}
+
+function gameTable(g, seats, title){
+  const rows = roundList(g).map((x, i) => x && x.A && x.B ? `<tr><td>${i + 1}</td>
+    <td>${ICON[x.A]}${x.Aauto ? '<div class="auto">자동</div>' : ''}</td><td>+${pay(x.A, x.B)}</td>
+    <td>${ICON[x.B]}${x.Bauto ? '<div class="auto">자동</div>' : ''}</td><td>+${pay(x.B, x.A)}</td></tr>` : '').join('');
+  const t = tally(g);
+  const nm = p => p ? esc(p.ai ? 'AI' : p.name) : '–';
+  return `<h4 style="margin:18px 0 6px">${title}</h4>${rows ? `<table class="hist"><thead><tr><th>판</th><th colspan="2">${nm(seats.A)}</th><th colspan="2">${nm(seats.B)}</th></tr></thead>
+    <tbody>${rows}</tbody><tfoot><tr><td></td><td colspan="2">${t.A}</td><td colspan="2">${t.B}</td></tr></tfoot></table>
+    <div class="muted" style="text-align:right;margin-top:4px">total <b style="color:var(--ink)">${t.total}</b></div>` : '<div class="muted">기록 없음</div>'}`;
+}
+
+function drawModal(){
+  const r = roomInfo(openRoom), md = $('#modal');
+  const strat = (game.strategies || {})[openRoom] || {};
+  const ph = game.meta.phase;
+  const canAI = r.humans === 1 && !(r.room.ai) && ph !== 'done';
+  const sList = Object.keys(strat).map(pid => `<div class="strat"><b>${esc(strat[pid].name)}</b> ${esc(strat[pid].text)}</div>`).join('') || '<div class="muted">아직 없음</div>';
+  md.innerHTML = `<div class="card box">
+    <div style="display:flex;justify-content:space-between;align-items:center"><h3>${openRoom}번 방</h3><button class="btn ghost small" id="mx">닫기</button></div>
+    ${gameTable(r.room.g1, r.seats, '1차전')}
+    ${gameTable(r.room.g2, r.seats, '2차전')}
+    <h4 style="margin:18px 0 6px">2차전 전략 (강사만 보기)</h4>${sList}
+    ${canAI ? '<button class="btn small" id="addAI" style="margin-top:16px">AI 상대 넣기</button>' : ''}
+  </div>`;
+  md.classList.remove('hidden');
+  $('#mx').onclick = () => { openRoom = 0; md.classList.add('hidden'); };
+  md.onclick = e => { if (e.target === md) { openRoom = 0; md.classList.add('hidden'); } };
+  const ai = $('#addAI'); if (ai) ai.onclick = () => addAI(r);
+}
+
+function addAI(r){
+  const seat = r.seats.A ? 'B' : 'A';
+  const upd = {}; upd['ai'] = { seat };
+  const ph = game.meta.phase;
+  if ((ph === 'g1' || ph === 'g2') && !(r.room[ph] && r.room[ph].rounds)) upd[ph + '/start'] = DB.now() + 3000;
+  DB.update('games/' + code + '/rooms/' + r.n, upd);
+}
+
+/* ---------- 진행 ---------- */
+function go(next, infos){
+  const ph = game.meta.phase;
+  if (next === 'strategy' || next === 'done') {
+    const gk = ph, unfinished = infos.filter(r => r.humans > 0 && !(gk === 'g1' ? r.t1 : r.t2).finished).length;
+    if (unfinished && !confirm(`아직 끝나지 않은 방이 ${unfinished}개 있어요. 그래도 넘어갈까요?`)) return;
+  } else if (!confirm(next === 'g1' ? '1차전을 시작할까요?' : '2차전을 시작할까요?')) return;
+
+  const upd = { 'meta/phase': next };
+  if (next === 'g1' || next === 'g2') {
+    upd['meta/' + next + 'Start'] = DB.now() + 3000;
+    infos.forEach(r => {
+      if (r.humans === 1 && !r.room.ai) upd['rooms/' + r.n + '/ai'] = { seat: r.seats.A ? 'B' : 'A' };
+    });
+  }
+  DB.update('games/' + code, upd);
+}
+
+function newGame(){
+  if (!confirm('새 게임을 만들까요? 지금 게임 기록은 삭제됩니다.')) return;
+  const old = code; code = ''; localStorage.removeItem('bk_host_code');
+  if (unsub) unsub(); unsub = null;
+  DB.remove('games/' + old).then(renderSetup);
+}
+
+setInterval(() => { if (game && game.meta && (game.meta.phase === 'g1' || game.meta.phase === 'g2')) draw(); }, 3000);
+boot();
+})();
+</script>
+</body>
+</html>
