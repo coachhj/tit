@@ -27,7 +27,7 @@
 <script>
 (function(){
 'use strict';
-const { DB, ROUNDS, CHOOSE_MS, FILL_GRACE_MS, ICON, LABEL, esc, uid, tally, currentRound, roundStart, roomSeats, roundList, pay } = BK;
+const { DB, parsePhase, gameName, ROUNDS, CHOOSE_MS, FILL_GRACE_MS, ICON, LABEL, esc, uid, tally, currentRound, roundStart, roomSeats, roundList, pay } = BK;
 const $ = s => document.querySelector(s);
 const main = $('#main');
 $('#logo').innerHTML = ICON.bread + ICON.knife;
@@ -35,7 +35,7 @@ DB.onConnection(ok => $('#conn').classList.toggle('hidden', ok));
 
 const qs = new URLSearchParams(location.search);
 let code = (qs.get('g') || '').trim();
-let meta = null, room = null, me = null, myStrategy = null;
+let meta = null, room = null, me = null, myStrategy = null, allStrat = null;
 let unsub = [];
 let viewKey = '', pending = new Set(), joinErr = '', editing = false;
 
@@ -78,13 +78,22 @@ function start(){
 
 function subscribeRoom(){
   if (unsub.length > 1) { unsub.slice(1).forEach(f => f()); unsub = unsub.slice(0, 1); }
-  room = null; myStrategy = null;
+  room = null; allStrat = null;
   unsub.push(DB.on(G() + '/rooms/' + me.room, v => {
     room = v || {};
     if (!room.players || !room.players[me.pid]) { saveMe(null); room = null; }
     render(true);
   }));
-  unsub.push(DB.on(G() + '/strategies/' + me.room + '/' + me.pid, v => { myStrategy = v; render(true); }));
+  unsub.push(DB.on(G() + '/strategies', v => { allStrat = v || {}; render(true); }));
+}
+
+/* ---------- 점수 규칙 ---------- */
+function rulesCard(){
+  return `<div class="card p-card rules">
+    <h2 class="p-title" style="font-size:18px">게임 규칙</h2>
+    <p class="muted" style="margin:0 0 10px;font-size:14px">매 판 상대에게 빵이나 칼 중 하나를 줍니다. 둘 다 고르면 점수가 나옵니다.</p>
+    ${BK.rulesTable()}
+    <p class="note">20초 안에 고르지 않으면 빵과 칼 중 하나가 무작위로 정해집니다.</p></div>`;
 }
 
 /* ---------- 입장 ---------- */
@@ -100,7 +109,7 @@ function renderJoin(){
     <label class="lbl">방 번호 (1 ~ ${meta.rooms})</label>
     <input class="field" id="rn" type="number" inputmode="numeric" min="1" max="${meta.rooms}" placeholder="예: 12">
     ${joinErr ? `<p style="color:var(--warn);font-size:14px;margin:10px 0 0">${esc(joinErr)}</p>` : ''}
-    <button class="btn" style="width:100%;margin-top:16px" id="go">입장</button></div>`;
+    <button class="btn" style="width:100%;margin-top:16px" id="go">입장</button></div>${rulesCard()}`;
   joinErr = '';
   $('#go').onclick = doJoin;
 }
@@ -123,7 +132,7 @@ async function doJoin(){
     ps[pid] = { name, seat, t: DB.now() };
     r.players = ps;
     // 게임이 이미 진행 중인 방에 두 번째 사람이 들어오면 그 방만 새로 시작
-    if ((phase === 'g1' || phase === 'g2') && taken.length === 1) {
+    if (parsePhase(phase).type === 'g' && taken.length === 1) {
       const gk = phase;
       if (!r[gk] || !r[gk].rounds) r[gk] = { start: DB.now() + 3000 };
     }
@@ -160,10 +169,11 @@ function render(){
       <div class="muted">${opP ? `함께할 사람: <b style="color:var(--ink)">${esc(opP.name)}</b>` : '함께할 사람을 기다리는 중<span class="dots"></span>'}</div>
       <p class="muted" style="font-size:14px;margin-top:22px">강사가 시작하면 게임이 열립니다.</p>
       <button class="btn ghost small" id="leave" style="margin-top:6px">방 번호 바꾸기</button>
-    </div>`, () => { $('#leave').onclick = leaveRoom; });
+    </div>${rulesCard()}`, () => { $('#leave').onclick = leaveRoom; });
 
-  if (ph === 'g1' || ph === 'g2') return renderGame(ph, seats, my, op);
-  if (ph === 'strategy') return renderStrategy(seats, my, op);
+  const P = parsePhase(ph);
+  if (P.type === 'g') return renderGame(ph, seats, my, op);
+  if (P.type === 's') return renderStrategy(P.k, seats, my, op);
   if (ph === 'done') return renderDone(seats, my, op);
 }
 
@@ -196,7 +206,7 @@ function histTable(g, my, op){
 }
 
 function renderGame(gk, seats, my, op){
-  const label = gk === 'g1' ? '1차전' : '2차전';
+  const label = gameName(+gk.slice(1));
   const opP = seats[op];
   if (!opP) return view(gk + ':waitop', () => `
     <div class="card wait"><div class="tag live">${label}</div>
@@ -210,7 +220,7 @@ function renderGame(gk, seats, my, op){
 
   if (cr === 0) {
     return view(gk + ':fin', () => `
-      <div class="card wait" style="padding:20px"><div class="tag ok">${label} 종료</div>
+      <div class="card wait" style="padding:20px"><div class="tag ok">${label} 끝</div>
       <div class="big">게임이 끝났습니다</div><div class="muted">강사의 안내를 기다려 주세요.</div></div>
       ${vsCard(g, seats, my, op, label)}${histTable(g, my, op)}`);
   }
@@ -292,43 +302,48 @@ function runAutomation(gk, g, cr, start, r, seats, my, op, now){
 }
 
 /* ---------- 전략 / 종료 ---------- */
-function renderStrategy(seats, my, op){
-  const g = room.g1 || {};
+function renderStrategy(k, seats, my, op){
+  const g = room['g' + k] || {};
+  myStrategy = allStrat && allStrat[k] && allStrat[k][me.room] && allStrat[k][me.room][me.pid];
   const submitted = myStrategy && myStrategy.text && !editing;
-  view('strat:' + (submitted ? 'done' : 'edit'), () => `
-    ${vsCard(g, seats, my, op, '1차전 결과')}
+  view('strat:' + k + ':' + (submitted ? 'done' : 'edit'), () => `
+    ${vsCard(g, seats, my, op, gameName(k) + ' 결과')}
     <div class="card p-card">
-      <h2 class="p-title" style="font-size:19px">2차전 나의 전략 한 줄</h2>
+      <h2 class="p-title" style="font-size:19px">${gameName(k + 1)} 나의 전략 한 줄</h2>
       <p class="muted" style="margin:0 0 12px;font-size:14px">같은 사람과 다시 한 번 겨룹니다. 어떻게 해 볼지 한 줄로 적어 주세요.</p>
       ${submitted ? `<div class="strat" style="background:#F6F4F0;border-radius:10px;padding:12px">${esc(myStrategy.text)}</div>
-        <p class="note">제출했어요. 2차전을 기다려 주세요.</p>
+        <p class="note">제출했어요. ${gameName(k + 1)}을 기다려 주세요.</p>
         <button class="btn ghost small" id="edit" style="width:100%">다시 쓰기</button>`
-      : `<textarea class="field" id="st" rows="3" maxlength="120" placeholder="예: 처음에는 ○○하고, 상대가 ○○하면 ○○한다"></textarea>
+      : `<textarea class="field" id="st" rows="3" maxlength="120"></textarea>
         <button class="btn" id="sv" style="width:100%;margin-top:12px">제출</button>`}
     </div>${histTable(g, my, op)}`, () => {
       const sv = $('#sv'), ed = $('#edit');
       if (sv) sv.onclick = () => {
         const t = $('#st').value.trim(); if (!t) return $('#st').focus();
         sv.disabled = true; editing = false;
-        DB.set(G() + '/strategies/' + me.room + '/' + me.pid, { text: t, name: me.name, seat: me.seat, t: DB.now() });
+        DB.set(G() + '/strategies/' + k + '/' + me.room + '/' + me.pid, { text: t, name: me.name, seat: me.seat, t: DB.now() });
       };
-      if (ed) ed.onclick = () => { editing = true; viewKey = ''; render(); const st = $('#st'); if (st) st.value = myStrategy.text; };
+      if (ed) ed.onclick = () => { const old = myStrategy.text; editing = true; viewKey = ''; render(); const st = $('#st'); if (st) st.value = old; };
     });
 }
 
 function renderDone(seats, my, op){
-  const a = tally(room.g1 || {}), b = tally(room.g2 || {});
+  const last = meta.lastGame || 1, rows = [];
+  for (let k = 1; k <= last; k++) {
+    const t = tally(room['g' + k] || {});
+    if (!t.played) continue;
+    rows.push(`<div class="k">${gameName(k)}</div><div class="v">${t[my]}</div><div class="v">${t[op]}</div><div class="v">${t.total}</div>`);
+  }
   view('done', () => `
-    <div class="card wait" style="padding:22px"><div class="tag ok">게임 종료</div>
-    <div class="big">수고하셨습니다</div><div class="muted">두 번의 게임 결과입니다.</div></div>
+    <div class="card wait" style="padding:22px"><div class="tag ok">끝</div>
+    <div class="big">수고하셨습니다</div><div class="muted">지금까지의 결과입니다.</div></div>
     <div class="card p-card"><div class="cmp">
       <div></div><div class="h">나</div><div class="h">${esc(seats[op] ? seats[op].name : '상대')}</div><div class="h">합계</div>
-      <div class="k">1차전</div><div class="v">${a[my]}</div><div class="v">${a[op]}</div><div class="v">${a.total}</div>
-      <div class="k">2차전</div><div class="v">${b[my]}</div><div class="v">${b[op]}</div><div class="v">${b.total}</div>
+      ${rows.join('')}
     </div></div>`);
 }
 
-setInterval(() => { if (meta && me && room && (meta.phase === 'g1' || meta.phase === 'g2')) render(); }, 250);
+setInterval(() => { if (meta && me && room && parsePhase(meta.phase).type === 'g') render(); }, 250);
 })();
 </script>
 </body>

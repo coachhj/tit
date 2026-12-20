@@ -106,7 +106,7 @@ label.lbl{display:block;font-size:14px;font-weight:600;color:var(--sub);margin:1
 .stats{padding:16px}
 .stats .row{display:flex;justify-content:space-between;padding:6px 0;font-size:15px}
 .stats .row b{font-size:18px}
-.stats .avg{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.stats .avg{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px;margin-top:10px}
 .stats .avg div{background:#F6F4F0;border-radius:10px;padding:10px;text-align:center}
 .stats .avg small{display:block;color:var(--sub);font-size:12px;font-weight:600}
 .stats .avg b{font-size:26px}
@@ -120,7 +120,7 @@ label.lbl{display:block;font-size:14px;font-weight:600;color:var(--sub);margin:1
 .room .no{font-size:26px;font-weight:800;letter-spacing:-.02em}
 .room .names{font-size:13px;color:var(--sub);margin:2px 0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .room .line{display:flex;align-items:baseline;gap:8px;font-variant-numeric:tabular-nums;padding:3px 0}
-.room .line .g{font-size:12px;color:var(--sub);font-weight:700;width:24px}
+.room .line .g{font-size:12px;color:var(--sub);font-weight:700;width:40px;flex:none}
 .room .line .s{font-size:21px;font-weight:800;letter-spacing:-.01em}
 .room .line .t{font-size:14px;color:var(--sub);font-weight:600}
 .room .line .t b{color:var(--ink);font-size:17px}
@@ -140,3 +140,4 @@ label.lbl{display:block;font-size:14px;font-weight:600;color:var(--sub);margin:1
 .setup{max-width:440px;margin:10vh auto;padding:32px}
 .local-warn{background:#FFF4E5;color:#8A4B12;font-size:13px;padding:8px 24px;text-align:center}
 @media (max-width:900px){.h-main{grid-template-columns:1fr}}
+.rules .hist td svg{width:30px;height:30px}.rules .hist td b{font-size:18px}.p-wrap #main{display:flex;flex-direction:column;gap:14px}

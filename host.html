@@ -24,14 +24,13 @@
 <script>
 (function(){
 'use strict';
-const { DB, ICON, LABEL, esc, tally, currentRound, roomSeats, humanCount, roundList, pay } = BK;
+const { DB, MAX_GAMES, parsePhase, gameName, gameShort, ICON, LABEL, esc, tally, currentRound, roomSeats, humanCount, roundList, pay } = BK;
 const $ = s => document.querySelector(s);
 const app = $('#app');
 if (DB.mode === 'local') $('#localWarn').classList.remove('hidden');
 
 let code = localStorage.getItem('bk_host_code') || '';
 let game = null, unsub = null, openRoom = 0;
-const PHASES = [['lobby', '입장'], ['g1', '1차전'], ['strategy', '전략'], ['g2', '2차전'], ['done', '종료']];
 
 function joinURL(){ return location.origin + location.pathname.replace(/host\.html$/, '') + '?g=' + code; }
 function makeQR(el, size){
@@ -57,6 +56,8 @@ function renderSetup(){
     <input class="field" id="rooms" type="number" min="1" max="100" value="15">
     <p class="muted" style="font-size:13px">참가 인원의 절반(홀수면 올림)만큼 열면 됩니다.</p>
     <button class="btn" id="mk" style="width:100%;margin-top:10px">게임 열기</button>
+    <div class="rules" style="margin-top:28px"><h3 style="margin:0 0 8px;font-size:17px">게임 규칙</h3>${BK.rulesTable()}
+    <p class="note">20초 안에 고르지 않으면 빵과 칼 중 하나가 무작위로 정해집니다.</p></div>
   </div>`;
   $('#mk').onclick = async () => {
     const n = Math.max(1, Math.min(100, parseInt($('#rooms').value, 10) || 0));
@@ -85,6 +86,7 @@ function attach(){
       <div class="h-side">
         <div class="card qrbox"><div class="qr" id="qr"></div>
           <div class="code">게임 코드<b>${code}</b>${esc(joinURL().replace(/^https?:\/\//, ''))}</div></div>
+        <div class="card stats rules" id="rulesBox"><b style="display:block;margin-bottom:6px">게임 규칙</b>${BK.rulesTable()}</div>
         <div class="card ctrl" id="ctrl"></div>
         <div class="card stats" id="stats"></div>
       </div>
@@ -105,71 +107,88 @@ function showBigQR(){
 }
 
 /* ---------- 그리기 ---------- */
+function lastGame(){ return game.meta.lastGame || 0; }
 function roomInfo(n){
   const room = (game.rooms && game.rooms[n]) || {};
   const seats = roomSeats(room);
-  return { n, room, seats, humans: humanCount(room), t1: tally(room.g1), t2: tally(room.g2) };
+  const t = {}; for (let k = 1; k <= MAX_GAMES; k++) t[k] = tally(room['g' + k]);
+  return { n, room, seats, humans: humanCount(room), t };
+}
+function stratsOf(k, n){ const s = game.strategies || {}; return (s[k] && s[k][n]) || {}; }
+
+function stepsHTML(ph){
+  const P = parsePhase(ph), L = lastGame();
+  const list = [['lobby', '입장']];
+  for (let k = 1; k <= Math.max(1, L); k++) {
+    list.push(['g' + k, gameName(k)]);
+    if (k < L || ph === 's' + k) list.push(['s' + k, '전략']);
+  }
+  list.push(['done', '끝']);
+  const idx = list.findIndex(x => x[0] === ph);
+  return list.map((x, i) => `<span class="st ${i === idx ? 'on' : i < idx ? 'past' : ''}">${x[1]}</span>`).join('<span class="ar">›</span>');
 }
 
 function draw(){
-  const m = game.meta, ph = m.phase;
-  const idx = PHASES.findIndex(p => p[0] === ph);
-  $('#steps').innerHTML = PHASES.map((p, i) => `<span class="st ${i === idx ? 'on' : i < idx ? 'past' : ''}">${p[1]}</span>`).join('<span class="ar">›</span>');
+  const m = game.meta, ph = m.phase, P = parsePhase(ph), L = lastGame();
+  $('#steps').innerHTML = stepsHTML(ph);
 
   const infos = []; for (let n = 1; n <= m.rooms; n++) infos.push(roomInfo(n));
   const used = infos.filter(r => r.humans > 0);
   const people = used.reduce((s, r) => s + r.humans, 0);
-  const fin1 = used.filter(r => r.t1.finished), fin2 = used.filter(r => r.t2.finished);
   const avg = a => a.length ? Math.round(a.reduce((s, x) => s + x, 0) / a.length) : '–';
-  const strategies = game.strategies || {};
-  const stratCount = Object.keys(strategies).reduce((s, k) => s + Object.keys(strategies[k] || {}).length, 0);
 
-  // 진행 버튼
   let ctrl = '';
-  const done1 = `${fin1.length} / ${used.length}방 완료`, done2 = `${fin2.length} / ${used.length}방 완료`;
-  if (ph === 'lobby') ctrl = `<b>참가자 입장 중</b><span class="muted" style="font-size:13px">혼자 있는 방에는 시작할 때 AI 상대가 자동으로 들어갑니다.</span><button class="btn" data-go="g1">1차전 시작</button>`;
-  if (ph === 'g1') ctrl = `<b>1차전 진행 중</b><span class="muted">${done1}</span><button class="btn" data-go="strategy">전략 세우기로 넘어가기</button>`;
-  if (ph === 'strategy') ctrl = `<b>전략 세우기</b><span class="muted">전략 제출 ${stratCount} / ${people}명</span><button class="btn" data-go="g2">2차전 시작</button>`;
-  if (ph === 'g2') ctrl = `<b>2차전 진행 중</b><span class="muted">${done2}</span><button class="btn" data-go="done">게임 종료</button>`;
-  if (ph === 'done') ctrl = `<b>게임이 끝났습니다</b><button class="btn ghost" id="newGame">새 게임 만들기</button>`;
+  if (P.type === 'lobby') ctrl = `<b>참가자 입장 중</b><span class="muted" style="font-size:13px">혼자 있는 방에는 시작할 때 AI 상대가 자동으로 들어갑니다.</span><button class="btn" data-go="g1">게임 시작</button>`;
+  if (P.type === 'g') {
+    const fin = used.filter(r => r.t[P.k].finished).length;
+    ctrl = `<b>${gameName(P.k)} 진행 중</b><span class="muted">${fin} / ${used.length}방 완료</span>` +
+      (P.k < MAX_GAMES ? `<button class="btn" data-go="s${P.k}">전략 세우기로 넘어가기</button>` : '') +
+      `<button class="btn ghost" data-go="done">게임 종료</button>`;
+  }
+  if (P.type === 's') {
+    const cnt = used.reduce((s, r) => s + Object.keys(stratsOf(P.k, r.n)).length, 0);
+    ctrl = `<b>전략 세우기</b><span class="muted">전략 제출 ${cnt} / ${people}명</span>` +
+      `<button class="btn" data-go="g${P.k + 1}">다음 게임 시작</button><button class="btn ghost" data-go="done">게임 종료</button>`;
+  }
+  if (P.type === 'done') ctrl = `<b>게임이 끝났습니다</b><button class="btn ghost" id="newGame">새 게임 만들기</button>`;
   $('#ctrl').innerHTML = ctrl;
   $('#ctrl').querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go, infos));
   const ng = $('#newGame'); if (ng) ng.onclick = newGame;
 
+  let avgs = '';
+  for (let k = 1; k <= Math.max(1, L); k++) {
+    const fin = used.filter(r => r.t[k].finished);
+    avgs += `<div><small>${gameShort(k)} 평균 합계</small><b>${avg(fin.map(r => r.t[k].total))}</b></div>`;
+  }
   $('#stats').innerHTML = `
     <div class="row"><span class="muted">참가 인원</span><b>${people}명</b></div>
     <div class="row"><span class="muted">사용 중인 방</span><b>${used.length} / ${m.rooms}</b></div>
-    <div class="avg"><div><small>1차전 평균 합계</small><b>${avg(fin1.map(r => r.t1.total))}</b></div>
-    <div><small>2차전 평균 합계</small><b>${avg(fin2.map(r => r.t2.total))}</b></div></div>`;
+    <div class="avg">${avgs}</div>`;
 
-  $('#grid').innerHTML = infos.map(r => roomCard(r, ph)).join('');
+  $('#grid').innerHTML = infos.map(r => roomCard(r, P, L)).join('');
   $('#grid').querySelectorAll('.room').forEach(el => el.onclick = () => { openRoom = +el.dataset.n; drawModal(); });
   if (openRoom) drawModal();
 }
 
-function scoreLine(lbl, t, show){
-  if (!show || t.played === 0) return `<div class="line dim"><span class="g">${lbl}</span><span class="s">– : –</span><span class="t">total –</span></div>`;
+function scoreLine(lbl, t){
+  if (t.played === 0) return `<div class="line dim"><span class="g">${lbl}</span><span class="s">– : –</span><span class="t">total –</span></div>`;
   return `<div class="line"><span class="g">${lbl}</span><span class="s">${t.A} : ${t.B}</span><span class="t">total <b>${t.total}</b></span></div>`;
 }
 
-function roomCard(r, ph){
+function roomCard(r, P, L){
   const A = r.seats.A, B = r.seats.B;
   const nm = p => p ? (p.ai ? 'AI' : esc(p.name)) : '<span style="color:#C2BBAF">빈자리</span>';
   let st = '';
-  const gk = ph === 'g1' || ph === 'g2' ? ph : null;
   if (r.humans === 0) st = '<span class="tag st">비어 있음</span>';
-  else if (gk) {
-    const t = gk === 'g1' ? r.t1 : r.t2;
+  else if (P.type === 'g') {
+    const t = r.t[P.k];
     st = !(A && B) ? '<span class="tag st">상대 대기</span>' : t.finished ? '<span class="tag ok st">완료</span>' : '<span class="tag live st">진행 중</span>';
-  } else if (ph === 'strategy') {
-    const s = (game.strategies || {})[r.n] || {};
-    st = `<span class="tag st">전략 ${Object.keys(s).length}/${r.humans}</span>`;
-  } else if (ph === 'lobby') st = `<span class="tag st">${r.humans}/2</span>`;
+  } else if (P.type === 's') st = `<span class="tag st">전략 ${Object.keys(stratsOf(P.k, r.n)).length}/${r.humans}</span>`;
+  else if (P.type === 'lobby') st = `<span class="tag st">${r.humans}/2</span>`;
+  let lines = ''; for (let k = 1; k <= Math.max(1, L); k++) lines += scoreLine(gameShort(k), r.t[k]);
   return `<div class="card room ${r.humans ? '' : 'empty'}" data-n="${r.n}">
     <div class="rh"><span class="no">${r.n}</span>${st}</div>
-    <div class="names">${nm(A)} · ${nm(B)}</div>
-    ${scoreLine('1차', r.t1, true)}${scoreLine('2차', r.t2, true)}
-  </div>`;
+    <div class="names">${nm(A)} · ${nm(B)}</div>${lines}</div>`;
 }
 
 function gameTable(g, seats, title){
@@ -185,15 +204,19 @@ function gameTable(g, seats, title){
 
 function drawModal(){
   const r = roomInfo(openRoom), md = $('#modal');
-  const strat = (game.strategies || {})[openRoom] || {};
-  const ph = game.meta.phase;
+  const ph = game.meta.phase, L = Math.max(1, lastGame());
   const canAI = r.humans === 1 && !(r.room.ai) && ph !== 'done';
-  const sList = Object.keys(strat).map(pid => `<div class="strat"><b>${esc(strat[pid].name)}</b> ${esc(strat[pid].text)}</div>`).join('') || '<div class="muted">아직 없음</div>';
+  let body = '';
+  for (let k = 1; k <= L; k++) {
+    body += gameTable(r.room['g' + k], r.seats, gameName(k));
+    const st = stratsOf(k, openRoom), keys = Object.keys(st);
+    if (keys.length || ph === 's' + k)
+      body += `<h4 style="margin:14px 0 6px;color:var(--sub)">${gameName(k + 1)} 전략 (강사만 보기)</h4>` +
+        (keys.map(pid => `<div class="strat"><b>${esc(st[pid].name)}</b> ${esc(st[pid].text)}</div>`).join('') || '<div class="muted">아직 없음</div>');
+  }
   md.innerHTML = `<div class="card box">
     <div style="display:flex;justify-content:space-between;align-items:center"><h3>${openRoom}번 방</h3><button class="btn ghost small" id="mx">닫기</button></div>
-    ${gameTable(r.room.g1, r.seats, '1차전')}
-    ${gameTable(r.room.g2, r.seats, '2차전')}
-    <h4 style="margin:18px 0 6px">2차전 전략 (강사만 보기)</h4>${sList}
+    ${body}
     ${canAI ? '<button class="btn small" id="addAI" style="margin-top:16px">AI 상대 넣기</button>' : ''}
   </div>`;
   md.classList.remove('hidden');
@@ -204,23 +227,26 @@ function drawModal(){
 
 function addAI(r){
   const seat = r.seats.A ? 'B' : 'A';
-  const upd = {}; upd['ai'] = { seat };
+  const upd = { ai: { seat } };
   const ph = game.meta.phase;
-  if ((ph === 'g1' || ph === 'g2') && !(r.room[ph] && r.room[ph].rounds)) upd[ph + '/start'] = DB.now() + 3000;
+  if (parsePhase(ph).type === 'g' && !(r.room[ph] && r.room[ph].rounds)) upd[ph + '/start'] = DB.now() + 3000;
   DB.update('games/' + code + '/rooms/' + r.n, upd);
 }
 
 /* ---------- 진행 ---------- */
 function go(next, infos){
-  const ph = game.meta.phase;
-  if (next === 'strategy' || next === 'done') {
-    const gk = ph, unfinished = infos.filter(r => r.humans > 0 && !(gk === 'g1' ? r.t1 : r.t2).finished).length;
+  const P = parsePhase(game.meta.phase), N = parsePhase(next);
+  if (P.type === 'g') {
+    const unfinished = infos.filter(r => r.humans > 0 && !r.t[P.k].finished).length;
     if (unfinished && !confirm(`아직 끝나지 않은 방이 ${unfinished}개 있어요. 그래도 넘어갈까요?`)) return;
-  } else if (!confirm(next === 'g1' ? '1차전을 시작할까요?' : '2차전을 시작할까요?')) return;
+    if (!unfinished && next === 'done' && !confirm('게임을 끝낼까요?')) return;
+  } else if (N.type === 'g' && !confirm(N.k === 1 ? '게임을 시작할까요?' : '다음 게임을 시작할까요?')) return;
+  else if (next === 'done' && !confirm('게임을 끝낼까요?')) return;
 
   const upd = { 'meta/phase': next };
-  if (next === 'g1' || next === 'g2') {
+  if (N.type === 'g') {
     upd['meta/' + next + 'Start'] = DB.now() + 3000;
+    upd['meta/lastGame'] = N.k;
     infos.forEach(r => {
       if (r.humans === 1 && !r.room.ai) upd['rooms/' + r.n + '/ai'] = { seat: r.seats.A ? 'B' : 'A' };
     });
@@ -235,7 +261,7 @@ function newGame(){
   DB.remove('games/' + old).then(renderSetup);
 }
 
-setInterval(() => { if (game && game.meta && (game.meta.phase === 'g1' || game.meta.phase === 'g2')) draw(); }, 3000);
+setInterval(() => { if (game && game.meta && parsePhase(game.meta.phase).type === 'g') draw(); }, 3000);
 boot();
 })();
 </script>
