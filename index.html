@@ -311,7 +311,7 @@ function renderStrategy(k, seats, my, op){
     <div class="card p-card">
       <h2 class="p-title" style="font-size:19px">${gameName(k + 1)} 나의 전략 한 줄</h2>
       <p class="muted" style="margin:0 0 12px;font-size:14px">같은 사람과 다시 한 번 겨룹니다. 어떻게 해 볼지 한 줄로 적어 주세요.</p>
-      ${submitted ? `<div class="strat" style="background:#F6F4F0;border-radius:10px;padding:12px">${esc(myStrategy.text)}</div>
+      ${submitted ? `<div class="strat" style="background:var(--soft);border-radius:10px;padding:12px">${esc(myStrategy.text)}</div>
         <p class="note">제출했어요. ${gameName(k + 1)}을 기다려 주세요.</p>
         <button class="btn ghost small" id="edit" style="width:100%">다시 쓰기</button>`
       : `<textarea class="field" id="st" rows="3" maxlength="120"></textarea>

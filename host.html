@@ -177,7 +177,7 @@ function scoreLine(lbl, t){
 
 function roomCard(r, P, L){
   const A = r.seats.A, B = r.seats.B;
-  const nm = p => p ? (p.ai ? 'AI' : esc(p.name)) : '<span style="color:#C2BBAF">빈자리</span>';
+  const nm = p => p ? (p.ai ? 'AI' : esc(p.name)) : '<span style="color:#AFC2D2">빈자리</span>';
   let st = '';
   if (r.humans === 0) st = '<span class="tag st">비어 있음</span>';
   else if (P.type === 'g') {
