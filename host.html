@@ -55,18 +55,22 @@ function renderSetup(){
     <label class="lbl">오늘 열 방의 수 (1 ~ 100)</label>
     <input class="field" id="rooms" type="number" min="1" max="100" value="15">
     <p class="muted" style="font-size:13px">참가 인원의 절반(홀수면 올림)만큼 열면 됩니다.</p>
+    <label class="lbl">한 게임의 판 수 (5 ~ 15)</label>
+    <input class="field" id="rounds" type="number" min="5" max="15" value="10">
+    <p class="muted" style="font-size:13px">모든 게임에 똑같이 적용되고, 참가자와 진행 화면에는 보이지 않습니다.</p>
     <button class="btn" id="mk" style="width:100%;margin-top:10px">게임 열기</button>
     <div class="rules" style="margin-top:28px"><h3 style="margin:0 0 8px;font-size:17px">게임 규칙</h3>${BK.rulesTable()}
     <p class="note">20초 안에 고르지 않으면 빵과 칼 중 하나가 무작위로 정해집니다.</p></div>
   </div>`;
   $('#mk').onclick = async () => {
     const n = Math.max(1, Math.min(100, parseInt($('#rooms').value, 10) || 0));
+    const rounds = Math.max(5, Math.min(15, parseInt($('#rounds').value, 10) || 10));
     $('#mk').disabled = true;
     for (let i = 0; i < 20; i++) {
       const c = String(1000 + Math.floor(Math.random() * 9000));
       const r = await DB.txn('games/' + c + '/meta', cur => {
         if (cur) return;
-        return { rooms: n, phase: 'lobby', created: DB.now() };
+        return { rooms: n, rounds, phase: 'lobby', created: DB.now() };
       });
       if (r.committed) { code = c; localStorage.setItem('bk_host_code', c); return attach(); }
     }
@@ -94,7 +98,7 @@ function attach(){
     </div></div>`;
   makeQR($('#qr'), 220);
   $('#qrBig').onclick = showBigQR;
-  unsub = DB.on('games/' + code, v => { game = v; if (!game || !game.meta) { localStorage.removeItem('bk_host_code'); code = ''; if (unsub) unsub(); return renderSetup(); } draw(); });
+  unsub = DB.on('games/' + code, v => { game = v; if (game && game.meta) BK.setRounds(game.meta.rounds); if (!game || !game.meta) { localStorage.removeItem('bk_host_code'); code = ''; if (unsub) unsub(); return renderSetup(); } draw(); });
 }
 
 function showBigQR(){

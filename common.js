@@ -2,7 +2,8 @@
 (function () {
   'use strict';
 
-  const ROUNDS = 7;          // 한 게임의 판 수 (참가자에게는 숨김)
+  let ROUNDS = 10;           // 한 게임의 판 수 (강사가 5~15판 중 선택, 참가자에게는 숨김)
+  function setRounds(n) { n = parseInt(n, 10); ROUNDS = n >= 5 && n <= 15 ? n : 10; }
   const CHOOSE_MS = 20000;   // 선택 제한 시간
   const REVEAL_MS = 4000;    // 결과 공개 후 다음 판까지
   const FILL_GRACE_MS = 4000;// 상대가 응답이 없을 때 대신 채워 주는 여유 시간
@@ -171,5 +172,5 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
   function uid() { return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); }
 
-  window.BK = { DB, MAX_GAMES, parsePhase, gameName, gameShort, ROUNDS, CHOOSE_MS, REVEAL_MS, FILL_GRACE_MS, PAY, roundList, tally, currentRound, roundStart, roomSeats, humanCount, pay, ICON, LABEL, esc, uid, rulesTable };
+  window.BK = { DB, MAX_GAMES, parsePhase, gameName, gameShort, setRounds, CHOOSE_MS, REVEAL_MS, FILL_GRACE_MS, PAY, roundList, tally, currentRound, roundStart, roomSeats, humanCount, pay, ICON, LABEL, esc, uid, rulesTable };
 })();

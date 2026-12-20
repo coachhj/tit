@@ -27,7 +27,7 @@
 <script>
 (function(){
 'use strict';
-const { DB, parsePhase, gameName, ROUNDS, CHOOSE_MS, FILL_GRACE_MS, ICON, LABEL, esc, uid, tally, currentRound, roundStart, roomSeats, roundList, pay } = BK;
+const { DB, parsePhase, gameName, CHOOSE_MS, FILL_GRACE_MS, ICON, LABEL, esc, uid, tally, currentRound, roundStart, roomSeats, roundList, pay } = BK;
 const $ = s => document.querySelector(s);
 const main = $('#main');
 $('#logo').innerHTML = ICON.bread + ICON.knife;
@@ -70,6 +70,7 @@ function start(){
   me = loadMe();
   unsub.push(DB.on(G() + '/meta', v => {
     meta = v;
+    if (meta) BK.setRounds(meta.rounds);
     if (!meta) { saveMe(null); return renderCodeEntry('게임을 찾을 수 없어요. 코드를 확인해 주세요.'); }
     if (me && !room) subscribeRoom();
     render(true);
