@@ -146,3 +146,6 @@ label.lbl{display:block;font-size:14px;font-weight:600;color:var(--sub);margin:1
 .choice.knife{color:#4E5A9C}
 
 .qrbox .qr{cursor:zoom-in}
+
+.face-big{display:flex;justify-content:center;margin:2px 0 10px}.face-big svg{width:88px;height:88px}
+.hist td.fc svg{width:26px;height:26px}

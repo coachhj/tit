@@ -197,13 +197,13 @@ function histTable(g, my, op){
       <td>${i + 1}</td>
       <td>${ICON[r[my]]}${r[my + 'auto'] ? '<div class="auto">자동</div>' : ''}</td>
       <td>${ICON[r[op]]}${r[op + 'auto'] ? '<div class="auto">자동</div>' : ''}</td>
-      <td>+${pay(r[my], r[op])}</td><td>+${pay(r[op], r[my])}</td></tr>` : '').join('');
+      <td>+${pay(r[my], r[op])}</td><td>+${pay(r[op], r[my])}</td><td class="fc">${BK.faceFor(r[my], r[op])}</td></tr>` : '').join('');
   if (!rows) return '';
   const t = tally(g);
   return `<div class="card p-card" style="padding:12px 14px"><table class="hist">
-    <thead><tr><th>판</th><th>내가 준 것</th><th>상대가 준 것</th><th>나</th><th>상대</th></tr></thead>
+    <thead><tr><th>판</th><th>내가 준 것</th><th>상대가 준 것</th><th>나</th><th>상대</th><th></th></tr></thead>
     <tbody>${rows}</tbody>
-    <tfoot><tr><td colspan="3" style="text-align:right">합계</td><td>${t[my]}</td><td>${t[op]}</td></tr></tfoot></table></div>`;
+    <tfoot><tr><td colspan="3" style="text-align:right">합계</td><td>${t[my]}</td><td>${t[op]}</td><td></td></tr></tfoot></table></div>`;
 }
 
 function renderGame(gk, seats, my, op){
@@ -238,6 +238,7 @@ function renderGame(gk, seats, my, op){
         ${vsCard(g, seats, my, op, label)}
         <div class="card p-card">
           <div class="round-hd"><span class="rn">${cr - 1}번째 판 결과</span></div>
+          <div class="face-big">${BK.faceFor(p[my], p[op])}</div>
           <div class="reveal">
             <div class="side ${p[my]}"><div class="lb">내가 준 것</div>${ICON[p[my]]}<div class="gv">${LABEL[p[my]]}${p[my + 'auto'] ? ' (자동)' : ''}</div><div class="pt">나 +${pay(p[my], p[op])}</div></div>
             <div class="side ${p[op]}"><div class="lb">상대가 준 것</div>${ICON[p[op]]}<div class="gv">${LABEL[p[op]]}${p[op + 'auto'] ? ' (자동)' : ''}</div><div class="pt">상대 +${pay(p[op], p[my])}</div></div>

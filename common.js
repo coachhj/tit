@@ -162,6 +162,19 @@
 <ellipse cx="21" cy="41.8" rx="2.6" ry=".8" fill="#FFF6D0" opacity=".85"/>
 </svg>`
   };
+  // 결과 표정: 내가 준 것(me) / 상대가 준 것(op)
+  const FACE = {
+    devil: `<svg viewBox="0 0 64 64" aria-hidden="true"><defs><radialGradient id="bkFd" cx=".38" cy=".32" r=".75"><stop offset="0" stop-color="#FF6B5E"/><stop offset="1" stop-color="#C9241B"/></radialGradient></defs><path d="M12 22 C8 14 9 7 14 3 C14 10 17 14 21 15 Z" fill="#B71C1C"/><path d="M52 22 C56 14 55 7 50 3 C50 10 47 14 43 15 Z" fill="#B71C1C"/><circle cx="32" cy="34" r="26" fill="url(#bkFd)"/><ellipse cx="24" cy="20" rx="8" ry="4.5" fill="#fff" opacity=".35" transform="rotate(-25 24 20)"/><path d="M19 27l9 4M45 27l-9 4" stroke="#3A1A0A" stroke-width="3" stroke-linecap="round"/> <path d="M21 33.5c2-2 5-2 7 0M36 33.5c2-2 5-2 7 0" fill="none" stroke="#3A1A0A" stroke-width="2.6" stroke-linecap="round"/> <path d="M20 42c5 7 19 7 25-2" fill="none" stroke="#3A1A0A" stroke-width="3" stroke-linecap="round"/> <path d="M41 40.5l4-1.2" stroke="#3A1A0A" stroke-width="3" stroke-linecap="round"/></svg>`,
+    happy: `<svg viewBox="0 0 64 64" aria-hidden="true"><defs><radialGradient id="bkFh" cx=".38" cy=".32" r=".75"><stop offset="0" stop-color="#FFE27A"/><stop offset="1" stop-color="#F4B41A"/></radialGradient></defs><circle cx="32" cy="34" r="26" fill="url(#bkFh)"/><ellipse cx="24" cy="20" rx="8" ry="4.5" fill="#fff" opacity=".35" transform="rotate(-25 24 20)"/><path d="M20 30c2.5-3.5 6.5-3.5 9 0M35 30c2.5-3.5 6.5-3.5 9 0" fill="none" stroke="#3A1A0A" stroke-width="2.8" stroke-linecap="round"/> <path d="M21 40c5 7 17 7 22 0" fill="none" stroke="#3A1A0A" stroke-width="3" stroke-linecap="round"/> <ellipse cx="16" cy="38" rx="4" ry="2.4" fill="#FF8A65" opacity=".55"/><ellipse cx="48" cy="38" rx="4" ry="2.4" fill="#FF8A65" opacity=".55"/></svg>`,
+    sad: `<svg viewBox="0 0 64 64" aria-hidden="true"><defs><radialGradient id="bkFs" cx=".38" cy=".32" r=".75"><stop offset="0" stop-color="#FFB874"/><stop offset="1" stop-color="#E8731E"/></radialGradient></defs><circle cx="32" cy="34" r="26" fill="url(#bkFs)"/><ellipse cx="24" cy="20" rx="8" ry="4.5" fill="#fff" opacity=".35" transform="rotate(-25 24 20)"/><path d="M19 26l8-3M45 26l-8-3" stroke="#3A1A0A" stroke-width="2.6" stroke-linecap="round"/> <ellipse cx="24" cy="32" rx="2.6" ry="3.2" fill="#3A1A0A"/><ellipse cx="40" cy="32" rx="2.6" ry="3.2" fill="#3A1A0A"/> <path d="M22 47c5-6 15-6 20 0" fill="none" stroke="#3A1A0A" stroke-width="3" stroke-linecap="round"/> <path d="M48 36c0 3-1.8 5-3.6 5s-3.4-2-3.4-4.4c0-2.6 3.4-6.6 3.4-6.6s3.6 3.6 3.6 6z" fill="#7EC8F2"/></svg>`,
+    angry: `<svg viewBox="0 0 64 64" aria-hidden="true"><defs><radialGradient id="bkFa" cx=".38" cy=".32" r=".75"><stop offset="0" stop-color="#A374D6"/><stop offset="1" stop-color="#5B2A97"/></radialGradient></defs><path d="M8 12c3-1 4 2 2 4M10 7c4-1 6 3 3 6M56 12c-3-1-4 2-2 4M54 7c-4-1-6 3-3 6" fill="none" stroke="#9AA9B8" stroke-width="2" stroke-linecap="round"/><circle cx="32" cy="34" r="26" fill="url(#bkFa)"/><ellipse cx="24" cy="20" rx="8" ry="4.5" fill="#fff" opacity=".35" transform="rotate(-25 24 20)"/><path d="M17 25l11 5M47 25l-11 5" stroke="#3A1A0A" stroke-width="3.4" stroke-linecap="round"/> <ellipse cx="24" cy="34" rx="2.6" ry="2.6" fill="#3A1A0A"/><ellipse cx="40" cy="34" rx="2.6" ry="2.6" fill="#3A1A0A"/> <rect x="21" y="42" width="22" height="8" rx="3" fill="#fff" stroke="#3A1A0A" stroke-width="2.2"/><path d="M28.3 42v8M35.7 42v8M21 46h22" stroke="#3A1A0A" stroke-width="1.4"/></svg>`,
+  };
+  function faceFor(me, op) {
+    if (me === 'knife' && op === 'bread') return FACE.devil;
+    if (me === 'bread' && op === 'bread') return FACE.happy;
+    if (me === 'bread' && op === 'knife') return FACE.sad;
+    return FACE.angry;
+  }
   const LABEL = { bread: '빵', knife: '칼' };
 
   function rulesTable() {
@@ -172,5 +185,5 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
   function uid() { return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); }
 
-  window.BK = { DB, MAX_GAMES, parsePhase, gameName, gameShort, setRounds, CHOOSE_MS, REVEAL_MS, FILL_GRACE_MS, PAY, roundList, tally, currentRound, roundStart, roomSeats, humanCount, pay, ICON, LABEL, esc, uid, rulesTable };
+  window.BK = { DB, MAX_GAMES, parsePhase, gameName, gameShort, setRounds, CHOOSE_MS, REVEAL_MS, FILL_GRACE_MS, PAY, roundList, tally, currentRound, roundStart, roomSeats, humanCount, pay, ICON, LABEL, esc, uid, rulesTable, faceFor };
 })();
