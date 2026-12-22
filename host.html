@@ -84,7 +84,6 @@ function attach(){
     <div class="h-bar">
       <div class="brand"><span class="logo">${ICON.bread}${ICON.knife}</span>빵이냐 칼이냐</div>
       <div class="steps" id="steps"></div><div class="spacer"></div>
-      <button class="btn ghost small" id="qrBig">QR 크게 보기</button>
     </div>
     <div class="h-main">
       <div class="h-side">
@@ -97,16 +96,21 @@ function attach(){
       <div class="grid" id="grid"></div>
     </div></div>`;
   makeQR($('#qr'), 220);
-  $('#qrBig').onclick = showBigQR;
+  $('#qr').onclick = showBigQR;
+  $('#qr').title = '누르면 크게 보기';
   unsub = DB.on('games/' + code, v => { game = v; if (game && game.meta) BK.setRounds(game.meta.rounds); if (!game || !game.meta) { localStorage.removeItem('bk_host_code'); code = ''; if (unsub) unsub(); return renderSetup(); } draw(); });
 }
 
 function showBigQR(){
-  const b = $('#bigqr'); b.classList.remove('hidden');
-  b.innerHTML = `<div class="t">빵이냐 칼이냐</div><div class="qr" id="qr2"></div>
-    <div class="u">게임 코드 <b style="color:var(--ink)">${code}</b> · ${esc(joinURL().replace(/^https?:\/\//, ''))}</div>
-    <div class="muted">화면을 누르면 닫힙니다</div>`;
-  makeQR($('#qr2'), 600);
+  const b = $('#bigqr');
+  // 4배(880px)까지, 단 화면에 다 들어오는 크기까지만
+  const size = Math.max(200, Math.min(880, window.innerHeight - 190, window.innerWidth - 80));
+  b.innerHTML = `<div class="qr" id="qr2"></div>
+    <div class="cd">게임 코드 <b>${code}</b></div>
+    <div class="u">${esc(joinURL().replace(/^https?:\/\//, ''))}</div>`;
+  makeQR($('#qr2'), size);
+  b.querySelectorAll('#qr2 img, #qr2 canvas').forEach(el => { el.style.setProperty('width', size + 'px', 'important'); el.style.setProperty('height', size + 'px', 'important'); });
+  b.classList.remove('hidden');
   b.onclick = () => b.classList.add('hidden');
 }
 
